@@ -23,6 +23,9 @@ python3 <this skill's folder>/scripts/wake_on_exit.py --label "test suite" -- 'n
 The agent and session are read from `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`.
 Pass `--agent` and `--session` when neither is set.
 
+In Codex, the command must run outside the sandbox: request that permission for this one call.
+If you cannot, run the long command normally.
+
 1. Continue only if the output starts with `Armed`. Otherwise run the command normally.
 2. End your turn with one line: what is running and what remains. Do not check on it.
 3. When resumed, continue from the result. Read the full log only if the tail is not enough.

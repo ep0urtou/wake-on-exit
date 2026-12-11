@@ -6,75 +6,75 @@
       "all_input_tokens": 6962414986,
       "all_output_tokens": 24141027,
       "all_requests": 54549,
-      "poll_cached_input_tokens": 1061458176,
-      "poll_input_tokens": 1078519869,
-      "poll_output_tokens": 462622,
-      "poll_requests": 7891
+      "poll_cached_input_tokens": 1057351680,
+      "poll_input_tokens": 1074291509,
+      "poll_output_tokens": 460122,
+      "poll_requests": 7838
     },
     "2026-08": {
       "all_cached_input_tokens": 8635093504,
       "all_input_tokens": 8860774136,
       "all_output_tokens": 27090775,
       "all_requests": 67601,
-      "poll_cached_input_tokens": 1663276928,
-      "poll_input_tokens": 1681459959,
-      "poll_output_tokens": 785929,
-      "poll_requests": 11909
+      "poll_cached_input_tokens": 1660174976,
+      "poll_input_tokens": 1678302289,
+      "poll_output_tokens": 784779,
+      "poll_requests": 11884
     },
     "2026-09": {
       "all_cached_input_tokens": 9337544448,
       "all_input_tokens": 9529321427,
       "all_output_tokens": 33543492,
       "all_requests": 73150,
-      "poll_cached_input_tokens": 1117697920,
-      "poll_input_tokens": 1126251826,
-      "poll_output_tokens": 836478,
-      "poll_requests": 8260
+      "poll_cached_input_tokens": 1112356352,
+      "poll_input_tokens": 1120829620,
+      "poll_output_tokens": 833890,
+      "poll_requests": 8215
     },
     "2026-10": {
       "all_cached_input_tokens": 28127569536,
       "all_input_tokens": 28720579554,
       "all_output_tokens": 127088818,
       "all_requests": 188257,
-      "poll_cached_input_tokens": 932106752,
-      "poll_input_tokens": 941195512,
-      "poll_output_tokens": 1768719,
-      "poll_requests": 6195
+      "poll_cached_input_tokens": 930308992,
+      "poll_input_tokens": 939339156,
+      "poll_output_tokens": 1767010,
+      "poll_requests": 6181
     },
     "2026-11": {
       "all_cached_input_tokens": 25824304000,
       "all_input_tokens": 26177663850,
       "all_output_tokens": 81340587,
       "all_requests": 129739,
-      "poll_cached_input_tokens": 2343175168,
-      "poll_input_tokens": 2357463693,
-      "poll_output_tokens": 2619551,
-      "poll_requests": 11262
+      "poll_cached_input_tokens": 1720504704,
+      "poll_input_tokens": 1730648146,
+      "poll_output_tokens": 2015181,
+      "poll_requests": 7973
     },
     "2026-12": {
-      "all_cached_input_tokens": 3196845824,
-      "all_input_tokens": 3227382373,
-      "all_output_tokens": 6331229,
-      "all_requests": 15410,
-      "poll_cached_input_tokens": 647974528,
-      "poll_input_tokens": 651223424,
-      "poll_output_tokens": 587861,
-      "poll_requests": 3095
+      "all_cached_input_tokens": 3196872576,
+      "all_input_tokens": 3227409362,
+      "all_output_tokens": 6331241,
+      "all_requests": 15411,
+      "poll_cached_input_tokens": 472235776,
+      "poll_input_tokens": 474370778,
+      "poll_output_tokens": 436038,
+      "poll_requests": 2027
     }
   },
   "total": {
-    "all_cached_input_tokens": 81822813952,
-    "all_input_tokens": 83478136326,
-    "all_output_tokens": 299535928,
-    "all_requests": 528706,
-    "poll_cached_input_tokens": 7765689472,
-    "poll_input_tokens": 7836114283,
-    "poll_output_tokens": 7061160,
-    "poll_requests": 48612
+    "all_cached_input_tokens": 81822840704,
+    "all_input_tokens": 83478163315,
+    "all_output_tokens": 299535940,
+    "all_requests": 528707,
+    "poll_cached_input_tokens": 6952932480,
+    "poll_input_tokens": 7017781498,
+    "poll_output_tokens": 6297020,
+    "poll_requests": 44118
   },
   "poll_share_percent": {
-    "requests": 9.19,
-    "input_tokens": 9.39,
-    "output_tokens": 2.36
+    "requests": 8.34,
+    "input_tokens": 8.41,
+    "output_tokens": 2.1
   }
 }

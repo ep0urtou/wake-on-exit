@@ -68,6 +68,18 @@ def save(job):
     path.write_text(json.dumps(job, indent=1) + "\n", encoding="utf-8")
 
 
+def save_pid(job_id, pid):
+    (state_dir() / f"{job_id}.pid").write_text(str(pid), encoding="utf-8")
+
+
+def alive(job_id):
+    try:
+        os.kill(int((state_dir() / f"{job_id}.pid").read_text()), 0)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def worker(job_id):
     job = json.loads((state_dir() / f"{job_id}.json").read_text(encoding="utf-8"))
     log = Path(job["log"])
@@ -92,7 +104,17 @@ def worker(job_id):
     save(job)
 
 
+def refuse_sandbox(environ):
+    """The Codex sandbox kills detached processes and blocks the network: the wake would be lost."""
+    if environ.get("CODEX_SANDBOX_NETWORK_DISABLED"):
+        raise SystemExit(
+            "Not armed: this shell is inside the Codex sandbox, where the wake would be lost. "
+            "Run the command normally, or ask the user to let this command run outside the sandbox."
+        )
+
+
 def launch(args):
+    refuse_sandbox(os.environ)
     agent, session = detect(args.agent, args.session, os.environ)
     if not shutil.which(agent):
         raise SystemExit(f"`{agent}` is not on PATH")
@@ -108,6 +130,7 @@ def launch(args):
         [sys.executable, os.path.abspath(__file__), "_worker", job_id],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
     )
+    save_pid(job_id, process.pid)
     print(f"Armed {job_id} (stop with: kill -- -{process.pid}). Log: {job['log']}")
     print("End your turn now; this conversation is resumed when the command ends.")
 
@@ -115,7 +138,10 @@ def launch(args):
 def show():
     for path in sorted(state_dir().glob("*.json"), key=lambda p: p.stat().st_mtime):
         job = json.loads(path.read_text(encoding="utf-8"))
-        print(job["id"], job["status"], job.get("exit_code", "-"), job["label"])
+        status = job["status"]
+        if status in ("running", "resuming") and not alive(job["id"]):
+            status = "lost"
+        print(job["id"], status, job.get("exit_code", "-"), job["label"])
 
 
 def parse(argv):

@@ -4,9 +4,10 @@
 Reads Codex CLI rollout files (~/.codex/sessions) line by line and prints
 aggregates only: no command, path or message ever leaves this script.
 
-A request is a "pure poll" when every tool call it made was a wait on a running
-command: `wait` on an exec cell, or `write_stdin` with nothing to write.
-Waiting on sub-agents is not counted.
+A request is a "pure poll" when every tool call it made was a check on a running
+shell command: `write_stdin` with nothing to write, or `wait` on an exec cell
+that ran `exec_command` or `write_stdin`. Waits on cells that ran anything else
+(sub-agents, web, other tools) or that cannot be traced are not counted.
 """
 import argparse
 import collections
@@ -16,10 +17,13 @@ from pathlib import Path
 
 STDIN_CALL = re.compile(r"tools\.write_stdin\(\s*\{(.*?)\}\s*\)", re.S)
 ANY_TOOL = re.compile(r"tools\.(\w+)")
+SHELL_TOOLS = {"exec_command", "write_stdin"}
+CELL_ID = re.compile(r"Script running with cell ID ([\w:.-]+)")
 TYPED = re.compile(r"""\bchars\s*:\s*(?!(?:""|''|``))""")
 
 
-def is_poll(payload):
+def is_poll(payload, shell_cells):
+    """`shell_cells` holds the ids of exec cells known to be running a shell command."""
     name = payload.get("name")
     if payload.get("type") == "function_call":
         if name not in ("wait", "write_stdin"):
@@ -29,7 +33,7 @@ def is_poll(payload):
         except ValueError:
             return False
         if name == "wait":
-            return "cell_id" in arguments
+            return str(arguments.get("cell_id")) in shell_cells
         return not arguments.get("chars")
     if name != "exec":
         return False
@@ -43,9 +47,10 @@ def is_poll(payload):
 def requests(path):
     """Yield (month, timestamp, usage, poll flags of the calls made by this request)."""
     calls, previous_total = [], None
+    shell_scripts, shell_cells = set(), set()
     with path.open(encoding="utf-8", errors="replace") as lines:
         for line in lines:
-            if '"token_count"' not in line and '_call"' not in line:
+            if '"token_count"' not in line and '_call' not in line:
                 continue
             try:
                 record = json.loads(line)
@@ -53,7 +58,13 @@ def requests(path):
                 continue
             payload = record.get("payload") or {}
             if payload.get("type") in ("function_call", "custom_tool_call"):
-                calls.append((payload.get("call_id"), is_poll(payload)))
+                if SHELL_TOOLS & set(ANY_TOOL.findall(payload.get("input") or "")):
+                    shell_scripts.add(payload.get("call_id"))
+                calls.append((payload.get("call_id"), is_poll(payload, shell_cells)))
+            elif payload.get("type") in ("function_call_output", "custom_tool_call_output"):
+                found = CELL_ID.search(json.dumps(payload.get("output"))[:600])
+                if found and payload.get("call_id") in shell_scripts:
+                    shell_cells.add(found.group(1))
             elif payload.get("type") == "token_count":
                 info = payload.get("info") or {}
                 total, last = info.get("total_token_usage"), info.get("last_token_usage")

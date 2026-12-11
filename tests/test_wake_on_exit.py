@@ -43,6 +43,17 @@ class WakeTest(unittest.TestCase):
         self.assertIn("failed with exit code 1", received[-1])
         self.assertIn("<<<output\nboom\noutput>>>", received[-1])
 
+    def test_codex_sandbox_is_refused_instead_of_losing_the_wake(self):
+        with tempfile.TemporaryDirectory() as root:
+            env = {**os.environ, "CODEX_SANDBOX_NETWORK_DISABLED": "1", "WAKE_ON_EXIT_DIR": root}
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--agent", "codex", "--session", "abc", "--", "true"],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Not armed", result.stderr)
+            self.assertEqual(list(Path(root).iterdir()), [])
+
     def test_success_wakes_codex(self):
         job, received = self.run_cycle("codex", "echo ready")
         self.assertEqual(received[:2], ["exec", "resume"])
