@@ -33,7 +33,15 @@ USD_PER_EUR = 1.0820  # ECB reference rate, 2026-12-11
 MIN_EPISODE_S = 120
 TURN_END_OUTPUT_TOKENS = 150
 WAKE_MARKERS = ("[Réveil après commande]", "[wake-on-exit]")
-ML = re.compile(r"\b(train\w*|finetun\w*|fine[-_]tun\w*|lora|epochs?|bench\w*|eval\w*|colab|vllm|torchrun|cuda)\b|train_|bench_|eval_", re.I)
+# Training and benchmark runs. "eval", "evaluate" and "bench" alone also match page.evaluate, shell eval
+# and folder names, so only script-like and flag-like forms count.
+ML = re.compile(
+    r"(?<![\w.])(train|finetune|fine[-_]tune|lora|torchrun|accelerate launch|vllm|colab)\w*"
+    r"|(?<![\w.-])(train|bench|benchmark|eval|evaluate)[_-]\w*\.(py|sh)|\b(train|bench|benchmark|eval|evaluate)\w*\.py"
+    r"|--epochs?\b|\bnvidia-smi\b|run_(pair|benchmark|eval)",
+    re.I,
+)
+EXIT_CODE = re.compile(r'exit_code\\*"?\s*:\s*-?\d')
 BUCKETS = ((600, "2-10 min"), (1800, "10-30 min"), (float("inf"), "30 min and more"))
 
 
@@ -58,7 +66,7 @@ def seconds_between(start, end):
 def thread_requests(path):
     """Yield one dict per model request, in order."""
     calls, previous_total, model, woke = [], None, None, False
-    shell_scripts, shell_cells = set(), set()
+    shell_scripts, shell_cells, outputs = set(), set(), {}
     with path.open(encoding="utf-8", errors="replace") as lines:
         for line in lines:
             if not ('"token_count"' in line or '_call' in line or '"turn_context"' in line
@@ -82,6 +90,7 @@ def thread_requests(path):
                     shell_scripts.add(payload.get("call_id"))
                 calls.append((payload.get("call_id"), is_poll(payload, shell_cells), text if shell else ""))
             elif kind in ("function_call_output", "custom_tool_call_output"):
+                outputs[payload.get("call_id")] = json.dumps(payload.get("output"))[:3000]
                 found = CELL_ID.search(json.dumps(payload.get("output"))[:600])
                 if found and payload.get("call_id") in shell_scripts:
                     shell_cells.add(found.group(1))
@@ -92,13 +101,13 @@ def thread_requests(path):
                     continue
                 previous_total = total
                 yield {"time": record.get("timestamp", ""), "usage": last, "model": model, "woke": woke,
-                       "calls": calls, "total": (total or {}).get("total_tokens")}
+                       "calls": calls, "total": (total or {}).get("total_tokens"), "outputs": outputs}
                 calls, woke = [], False
 
 
 def analyse(files):
     seen = set()
-    episodes, wakes, threads = [], [], []
+    episodes, wakes, threads, measured = [], [], [], []
     months = collections.defaultdict(collections.Counter)
     for path in files:
         thread = {"cost": 0.0, "requests": 0, "episodes": [], "project": path.stem}
@@ -117,12 +126,15 @@ def analyse(files):
                 month = months[request["time"][:7]]
                 month["requests"] += 1
                 month["sol_requests"] += request["model"] == "gpt-6.2-sol"
+                month["cost"] += cost
                 # A real wake: how much of the context was no longer cached when the agent came back?
                 if request["woke"] and previous:
                     gap = seconds_between(previous["time"], request["time"])
                     total = usage.get("input_tokens", 0)
                     if total:
                         wakes.append((gap, 1 - usage.get("cached_input_tokens", 0) / total))
+                        warm = dict(usage, cached_input_tokens=total, cache_write_input_tokens=0)
+                        measured.append({"gap": gap, "context": total, "extra": price(previous["usage"]) + price(usage) - price(warm)})
             if poll and not duplicate and previous:
                 if not open_polls:
                     open_polls = [{"start": previous["time"], "command": command}]
@@ -133,7 +145,8 @@ def analyse(files):
                     "seconds": seconds_between(head["start"], polls[-1]["time"]),
                     "polls": len(polls), "cost": sum(price(p["usage"]) for p in polls),
                     "context": polls[-1]["usage"].get("input_tokens", 0),
-                    "ml": bool(ML.search(head["command"])), "thread": len(threads),
+                    "ml": bool(ML.search(head["command"])), "thread": len(threads), "command": head["command"][:300],
+                    "exited": any(EXIT_CODE.search(polls[-1]["outputs"].get(call_id, "")) for call_id, _, _ in polls[-1]["calls"]),
                     "month": head["start"][:7],
                 }
                 episodes.append(episode)
@@ -144,7 +157,7 @@ def analyse(files):
                     command = text[:4000]
             previous = request
         threads.append(thread)
-    return episodes, wakes, threads, months
+    return episodes, wakes, threads, months, measured
 
 
 def cache_miss_by_bucket(wakes):
@@ -186,11 +199,14 @@ def main():
     parser.add_argument("folder", nargs="?", type=Path, default=Path.home() / ".codex/sessions")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    episodes, wakes, threads, months = analyse(sorted(args.folder.rglob("*.jsonl")))
+    episodes, wakes, threads, months, measured = analyse(sorted(args.folder.rglob("*.jsonl")))
     misses = cache_miss_by_bucket(wakes)
     total = sum(t["cost"] for t in threads)
-    long_episodes = [e for e in episodes if e["seconds"] >= MIN_EPISODE_S]
+    # Only waits that ended with the command exiting can be replaced by a wake on exit.
+    long_episodes = [e for e in episodes if e["seconds"] >= MIN_EPISODE_S and e["exited"]]
+    never_exited = [e for e in episodes if e["seconds"] >= MIN_EPISODE_S and not e["exited"]]
     ml = [e for e in long_episodes if e["ml"]]
+    ml_all = ml
     ml_threads = {e["thread"] for e in ml}
     ml_cost = sum(threads[i]["cost"] for i in ml_threads)
 
@@ -209,11 +225,20 @@ def main():
         "total_cost_at_sol_list_price_usd": round(total, 2),
         "total_cost_eur": round(total / USD_PER_EUR, 2),
         "requests_on_sol_percent": {m: round(100 * c["sol_requests"] / c["requests"], 1) for m, c in sorted(months.items())},
+        "ml_pattern_matches": dict(collections.Counter(m.group(0).lower() for e in ml_all for m in [ML.search(e["command"])] if m).most_common(12)),
         "real_wakes_cache": misses,
         "all_polling_share_percent": round(100 * sum(e["cost"] for e in episodes) / total, 2),
         "under_2_min": {"episodes": len(episodes) - len(long_episodes),
                         "polling_cost_usd": round(sum(e["cost"] for e in episodes if e["seconds"] < MIN_EPISODE_S), 2)},
+        "2_min_and_more_not_ending_in_an_exit": {"episodes": len(never_exited),
+                                                   "polling_cost_usd": round(sum(e["cost"] for e in never_exited), 2)},
         "2_min_and_more": group(long_episodes),
+        "december_only": {**summary([e for e in long_episodes if e["month"] == "2026-12"], misses),
+                          "month_cost_usd": round(months["2026-12"]["cost"], 2),
+                          "share_of_month_percent": round(100 * (summary([e for e in long_episodes if e["month"] == "2026-12"], misses)["net_saving_usd"]) / months["2026-12"]["cost"], 2)},
+        "real_wakes_overhead_usd": {
+            "count": len(measured), "measured": round(sum(m["extra"] for m in measured), 2),
+            "modelled_for_the_same_wakes": round(sum(overhead({"seconds": m["gap"], "context": m["context"]}, misses) for m in measured), 2)},
         "by_duration": {name: group([e for e in long_episodes if bucket(e["seconds"]) == name]) for _, name in BUCKETS},
         "ml_runs": ml_group,
         "longest_ml_sessions": [
