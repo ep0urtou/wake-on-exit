@@ -53,6 +53,7 @@ requests did nothing but check on a running command. It outputs counts only.
 
 ```bash
 python3 data/measure_polling.py
+python3 data/cost_analysis.py --output data/cost.json   # priced, kept out of Git
 ```
 
 One developer's Codex CLI sessions, July to December 11, 2026 (`data/polling.json`):
@@ -69,6 +70,37 @@ spent polling was cached (and so billed far below full price), and some waits ar
 be worth a wake. This is how often polling happened, not a measured saving, and nothing here
 shows that a wake tool reduced it.
 
+## What would waking have saved?
+
+`data/cost_analysis.py` prices the same Codex sessions at GPT-6.2 Sol's
+[list rates](https://developers.openai.com/api/docs/pricing) (USD 2 input, 0.10 cached, 2.50 cache write,
+10 output per million tokens; doubled input and x1.5 output above 272K tokens), as if every request had
+been billed on the API. It counts only waits of two minutes or more, and subtracts what a wake costs:
+one more request to end the turn, plus the share of the context found uncached after the real wakes
+of similar length found in the same logs (66 of them). EUR at the ECB rate of 2026-12-11 (1 EUR = 1.0820 USD).
+
+| Waits of 2 min or more | Episodes | Hours waiting | Polling | Wake overhead | Saved | Share of spend |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| All | 1,025 | 112 | USD 189 | USD 33 | **EUR 144** | **0.9 %** |
+| ML runs (41 sessions) | 273 | 28 | USD 54 | USD 10 | **EUR 41** | **1.05 % of those sessions' cost** |
+
+ML runs are the waits whose launching command mentions training, fine-tuning, benchmarks, evaluation,
+vLLM or CUDA: an approximation. Most waits are short: 936 of the 1,025 last under ten minutes.
+
+`data/controlled_trial.py` ran the same wait twice on `gpt-6.2-sol`, once polling and once ending the
+turn and resuming (one run each, `data/trial.json`):
+
+| Wait | Polling | Wake | Difference |
+| --- | ---: | ---: | ---: |
+| 6 min | USD 0.0300 (9 requests) | USD 0.0083 (2 requests) | -72 % |
+| 35 min | USD 0.1109 (38 requests) | USD 0.0083 (2 requests) | -92 % |
+
+Limits: the trial's context is small (28K tokens) and its cache stayed warm after 35 minutes, so it does
+not show what a cold 150K-token context costs; the real wakes do (8 of them waited 30 minutes or more and
+their uncached share averaged 25 %). Only November and December requests ran on Sol (37 % and 99.6 %);
+earlier months are priced as if they had. The logs show a subscription rate limit, so this is list-price
+equivalent, not money paid. Wakes were not compared with polling on the same task.
+
 ## Related work
 
 [agent-resume](https://github.com/megamen32/agent-resume) is an MCP and CLI helper that also
@@ -79,7 +111,7 @@ wake-on-exit is deliberately small: one skill, one file, no server.
 
 ```bash
 python3 -m unittest tests/test_wake_on_exit.py
-cd data && python3 -m unittest test_measure_polling
+cd data && python3 -m unittest test_measure_polling test_cost_analysis
 ```
 
 MIT licence.
